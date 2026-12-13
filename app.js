@@ -32,17 +32,32 @@ function findBridgeDays(year, holidays) {
     const gap = Math.round((nextFreeDay - firstFreeDay) / 86_400_000) - 1;
 
     if (gap === 1 || gap === 2) {
-      suggestions.push({
-        leaveDates: Array.from({ length: gap }, (_, offset) => {
+      const leaveDates = Array.from({ length: gap }, (_, offset) => {
           const date = new Date(firstFreeDay);
           date.setUTCDate(date.getUTCDate() + offset + 1);
           return date;
-        }),
-        start: firstFreeDay,
-        end: nextFreeDay,
-        totalDays: gap + 2,
-        ratio: (gap + 2) / gap,
-      });
+        });
+      const start = new Date(firstFreeDay);
+      const end = new Date(nextFreeDay);
+
+      // Extend the continuous break through every adjacent weekend or holiday.
+      while (start > new Date(Date.UTC(year, 0, 1))) {
+        const previousDay = new Date(start);
+        previousDay.setUTCDate(previousDay.getUTCDate() - 1);
+        const weekday = previousDay.getUTCDay();
+        if (weekday !== 0 && weekday !== 6 && !holidayDates.has(dateKey(previousDay))) break;
+        start.setUTCDate(start.getUTCDate() - 1);
+      }
+      while (end < new Date(Date.UTC(year, 11, 31))) {
+        const nextDay = new Date(end);
+        nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+        const weekday = nextDay.getUTCDay();
+        if (weekday !== 0 && weekday !== 6 && !holidayDates.has(dateKey(nextDay))) break;
+        end.setUTCDate(end.getUTCDate() + 1);
+      }
+
+      const totalDays = Math.round((end - start) / 86_400_000) + 1;
+      suggestions.push({ leaveDates, start, end, totalDays, ratio: totalDays / gap });
     }
   }
 
@@ -132,7 +147,7 @@ async function loadHolidays(year) {
       weekdayCell.textContent = new Intl.DateTimeFormat("et-EE", {
         weekday: "long",
       }).format(date);
-      nameCell.textContent = holiday.localName;
+      nameCell.textContent = holiday.localName.replace(/\s+and\s+/gi, " ja ");
 
       row.append(dateCell, weekdayCell, nameCell);
       tbody.append(row);
