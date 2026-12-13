@@ -1,7 +1,121 @@
 const yearSelect = document.querySelector("#year-select");
 const results = document.querySelector("#results");
+const familyForm = document.querySelector("#member-form");
+const familyList = document.querySelector("#family-list");
+const familyStatus = document.querySelector("#family-status");
 const currentYear = new Date().getFullYear();
 const weekdayNames = ["P", "E", "T", "K", "N", "R", "L"];
+let database = null;
+
+function showFamilyMessage(message, type = "info") {
+  familyStatus.replaceChildren();
+  if (!message) return;
+
+  const alert = document.createElement("div");
+  alert.className = `alert alert-${type} py-2`;
+  alert.textContent = message;
+  familyStatus.append(alert);
+}
+
+function renderFamilyMembers(members) {
+  familyList.replaceChildren();
+
+  for (const member of members) {
+    const item = document.createElement("li");
+    item.className = "list-group-item d-flex justify-content-between align-items-center gap-3";
+    const summary = document.createElement("span");
+    summary.textContent = `${member.nimi} — ${member.puhkusepaevi} puhkusepäeva`;
+    const deleteButton = document.createElement("button");
+    deleteButton.className = "btn btn-outline-danger btn-sm";
+    deleteButton.type = "button";
+    deleteButton.dataset.deleteMember = member.id;
+    deleteButton.textContent = "Kustuta";
+    deleteButton.setAttribute("aria-label", `Kustuta pereliige ${member.nimi}`);
+    item.append(summary, deleteButton);
+    familyList.append(item);
+  }
+}
+
+async function loadFamilyMembers() {
+  if (!database) return;
+
+  showFamilyMessage("Pereliikmete laadimine…");
+  try {
+    const { data, error } = await database
+      .from("pereliikmed")
+      .select("id, nimi, puhkusepaevi")
+      .order("nimi");
+    if (error) throw error;
+
+    renderFamilyMembers(data);
+    showFamilyMessage(data.length ? "" : "Pereliikmeid pole veel lisatud.");
+  } catch (error) {
+    showFamilyMessage("Pereliikmete laadimine ebaõnnestus. Kontrolli ühendust ja andmebaasi õigusi.", "danger");
+    console.error("Pereliikmete lugemine ebaõnnestus:", error);
+  }
+}
+
+async function addFamilyMember(event) {
+  event.preventDefault();
+  if (!database) return;
+
+  const formData = new FormData(familyForm);
+  const nimi = String(formData.get("nimi")).trim();
+  const puhkusepaevi = Number(formData.get("puhkusepaevi"));
+  if (!nimi || !Number.isInteger(puhkusepaevi) || puhkusepaevi < 0) {
+    showFamilyMessage("Sisesta nimi ja null või suurem täisarv puhkusepäevi.", "warning");
+    return;
+  }
+
+  try {
+    const { error } = await database
+      .from("pereliikmed")
+      .insert({ nimi, puhkusepaevi });
+    if (error) throw error;
+
+    familyForm.reset();
+    showFamilyMessage("Pereliige lisatud.", "success");
+    await loadFamilyMembers();
+  } catch (error) {
+    showFamilyMessage("Pereliikme lisamine ebaõnnestus. Kontrolli andmebaasi õigusi.", "danger");
+    console.error("Pereliikme lisamine ebaõnnestus:", error);
+  }
+}
+
+async function deleteFamilyMember(memberId) {
+  if (!database) return;
+
+  try {
+    const { error } = await database
+      .from("pereliikmed")
+      .delete()
+      .eq("id", memberId);
+    if (error) throw error;
+
+    showFamilyMessage("Pereliige kustutatud.", "success");
+    await loadFamilyMembers();
+  } catch (error) {
+    showFamilyMessage("Pereliikme kustutamine ebaõnnestus. Kontrolli andmebaasi õigusi ja seotud plaane.", "danger");
+    console.error("Pereliikme kustutamine ebaõnnestus:", error);
+  }
+}
+
+function initializeSupabase() {
+  const config = window.SUPABASE_CONFIG;
+  if (!config?.url || !config?.publishableKey || !window.supabase?.createClient) {
+    showFamilyMessage("Ühenduse loomiseks täida config.js failis Supabase Project URL ja publishable võti.", "warning");
+    return;
+  }
+
+  database = window.supabase.createClient(config.url, config.publishableKey);
+  loadFamilyMembers();
+}
+
+familyForm.addEventListener("submit", addFamilyMember);
+familyList.addEventListener("click", (event) => {
+  const deleteButton = event.target.closest("[data-delete-member]");
+  if (deleteButton) deleteFamilyMember(deleteButton.dataset.deleteMember);
+});
 
 function dateKey(date) {
   return date.toISOString().slice(0, 10);
@@ -171,3 +285,4 @@ yearSelect.addEventListener("change", () => {
 });
 
 loadHolidays(yearSelect.value);
+initializeSupabase();
