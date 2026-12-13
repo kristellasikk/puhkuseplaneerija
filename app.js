@@ -1,6 +1,92 @@
 const yearSelect = document.querySelector("#year-select");
 const results = document.querySelector("#results");
 const currentYear = new Date().getFullYear();
+const weekdayNames = ["P", "E", "T", "K", "N", "R", "L"];
+
+function dateKey(date) {
+  return date.toISOString().slice(0, 10);
+}
+
+function formatShortDate(date) {
+  return `${weekdayNames[date.getUTCDay()]} ${date.getUTCDate()}.${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+function findBridgeDays(year, holidays) {
+  const holidayDates = new Set(holidays.map((holiday) => holiday.date));
+  const freeDates = [];
+  const day = new Date(Date.UTC(year, 0, 1));
+  const yearEnd = new Date(Date.UTC(year + 1, 0, 1));
+
+  while (day < yearEnd) {
+    const weekday = day.getUTCDay();
+    if (weekday === 0 || weekday === 6 || holidayDates.has(dateKey(day))) {
+      freeDates.push(new Date(day));
+    }
+    day.setUTCDate(day.getUTCDate() + 1);
+  }
+
+  const suggestions = [];
+  for (let index = 0; index < freeDates.length - 1; index += 1) {
+    const firstFreeDay = freeDates[index];
+    const nextFreeDay = freeDates[index + 1];
+    const gap = Math.round((nextFreeDay - firstFreeDay) / 86_400_000) - 1;
+
+    if (gap === 1 || gap === 2) {
+      suggestions.push({
+        leaveDates: Array.from({ length: gap }, (_, offset) => {
+          const date = new Date(firstFreeDay);
+          date.setUTCDate(date.getUTCDate() + offset + 1);
+          return date;
+        }),
+        start: firstFreeDay,
+        end: nextFreeDay,
+        totalDays: gap + 2,
+        ratio: (gap + 2) / gap,
+      });
+    }
+  }
+
+  return suggestions.sort((a, b) => b.ratio - a.ratio || b.totalDays - a.totalDays);
+}
+
+function renderBridgeDayCards(year, holidays) {
+  const suggestions = findBridgeDays(Number(year), holidays);
+  const heading = document.createElement("h2");
+  heading.className = "h4 mb-3";
+  heading.textContent = "Sildpäevade soovitused";
+
+  const grid = document.createElement("div");
+  grid.className = "row g-3";
+
+  for (const suggestion of suggestions) {
+    const column = document.createElement("div");
+    column.className = "col-12 col-lg-6";
+    const card = document.createElement("article");
+    card.className = "card h-100";
+    const body = document.createElement("div");
+    body.className = "card-body";
+    const title = document.createElement("h3");
+    title.className = "h5 card-title";
+    title.textContent = `Võta vabaks ${suggestion.leaveDates.map(formatShortDate).join(" ja ")}`;
+    const detail = document.createElement("p");
+    detail.className = "card-text mb-0";
+    detail.textContent = `${suggestion.totalDays} päeva järjest vaba (${formatShortDate(suggestion.start)} – ${formatShortDate(suggestion.end)}), kulub ${suggestion.leaveDates.length} puhkusepäev${suggestion.leaveDates.length === 1 ? "" : "a"}.`;
+    body.append(title, detail);
+    card.append(body);
+    column.append(card);
+    grid.append(column);
+  }
+
+  if (suggestions.length === 0) {
+    const emptyMessage = document.createElement("p");
+    emptyMessage.className = "text-secondary";
+    emptyMessage.textContent = "Sellel aastal sildpäevi ei leitud.";
+    results.append(heading, emptyMessage);
+    return;
+  }
+
+  results.append(heading, grid);
+}
 
 for (const year of [currentYear, currentYear + 1]) {
   const option = document.createElement("option");
@@ -54,6 +140,7 @@ async function loadHolidays(year) {
     table.append(tbody);
 
     results.replaceChildren(table);
+    renderBridgeDayCards(year, holidays);
   } catch (error) {
     const errorMessage = document.createElement("div");
     errorMessage.className = "alert alert-danger";
