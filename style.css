@@ -1,18 +1,191 @@
 :root {
   color-scheme: light;
+  --brown: #5C3D2E;
+  --light-brown: #A47551;
+  --cream: #F5EBDD;
+  --light-cream: #FFF9F0;
+  --ink: #2E211A;
+
+  --bs-primary: var(--brown);
+  --bs-primary-rgb: 92, 61, 46;
+  --bs-secondary: var(--light-brown);
+  --bs-secondary-rgb: 164, 117, 81;
+  --bs-body-bg: var(--cream);
+  --bs-body-color: var(--ink);
+  --bs-border-color: var(--light-brown);
+  --bs-link-color: var(--brown);
+  --bs-link-hover-color: var(--light-brown);
+  --bs-font-sans-serif: "Nunito", sans-serif;
 }
 
 body {
   min-height: 100vh;
-  background-color: #f8f9fa;
-  color: #212529;
+  background-color: var(--cream);
+  color: var(--ink);
+  font-family: "Nunito", sans-serif;
 }
 
 .site-header {
-  background-color: #fff;
-  border-bottom: 1px solid #dee2e6;
+  background-color: var(--brown);
+  border-bottom: 4px solid var(--light-brown);
+  color: var(--light-cream);
+}
+
+.site-header h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  color: var(--brown);
+}
+
+.site-header h1 {
+  color: var(--light-cream);
+  font-weight: 800;
 }
 
 .year-picker {
   max-width: 20rem;
+}
+
+.card,
+.list-group-item,
+.form-control,
+.form-select,
+.plan-form {
+  background-color: var(--light-cream);
+  color: var(--ink);
+}
+
+.card,
+.list-group-item {
+  border-color: var(--light-brown);
+}
+
+.card-title {
+  color: var(--brown);
+}
+
+.btn-primary {
+  --bs-btn-color: var(--light-cream);
+  --bs-btn-bg: var(--brown);
+  --bs-btn-border-color: var(--brown);
+  --bs-btn-hover-color: #fff;
+  --bs-btn-hover-bg: var(--brown);
+  --bs-btn-hover-border-color: var(--light-brown);
+  --bs-btn-active-color: #fff;
+  --bs-btn-active-bg: var(--brown);
+  --bs-btn-active-border-color: var(--light-brown);
+  --bs-btn-disabled-color: var(--light-cream);
+  --bs-btn-disabled-bg: var(--brown);
+  --bs-btn-disabled-border-color: var(--brown);
+}
+
+.btn-outline-primary {
+  --bs-btn-color: var(--brown);
+  --bs-btn-border-color: var(--brown);
+  --bs-btn-hover-color: #fff;
+  --bs-btn-hover-bg: var(--brown);
+  --bs-btn-hover-border-color: var(--light-brown);
+  --bs-btn-active-color: #fff;
+  --bs-btn-active-bg: var(--brown);
+  --bs-btn-active-border-color: var(--brown);
+}
+
+.btn-outline-danger {
+  --bs-btn-color: var(--brown);
+  --bs-btn-border-color: var(--light-brown);
+  --bs-btn-hover-color: #fff;
+  --bs-btn-hover-bg: var(--brown);
+  --bs-btn-hover-border-color: var(--brown);
+  --bs-btn-active-color: #fff;
+  --bs-btn-active-bg: var(--brown);
+  --bs-btn-active-border-color: var(--brown);
+}
+
+.form-control,
+.form-select {
+  border-color: var(--light-brown);
+}
+
+.form-control:focus,
+.form-select:focus {
+  border-color: var(--brown);
+  box-shadow: 0 0 0 0.2rem rgba(92, 61, 46, 0.2);
+}
+
+.form-label {
+  color: var(--brown);
+  font-weight: 700;
+}
+
+.table {
+  --bs-table-color: var(--ink);
+  --bs-table-bg: var(--light-cream);
+  --bs-table-border-color: var(--light-brown);
+  --bs-table-striped-color: var(--ink);
+  --bs-table-striped-bg: var(--cream);
+  --bs-table-hover-color: var(--ink);
+  --bs-table-hover-bg: var(--cream);
+  margin-bottom: 2rem;
+}
+
+.table thead {
+  --bs-table-color: var(--light-cream);
+  --bs-table-bg: var(--brown);
+}
+
+.alert {
+  background-color: var(--light-cream);
+  border-color: var(--light-brown);
+  color: var(--ink);
+}
+
+.alert-success,
+.alert-info,
+.alert-warning,
+.alert-danger {
+  background-color: var(--light-cream);
+  border-color: var(--light-brown);
+  color: var(--ink);
+}
+
+.text-secondary {
+  color: var(--ink) !important;
+}
+
+.text-danger {
+  color: var(--brown) !important;
+}
+
+.border-danger {
+  border-color: var(--brown) !important;
+}
+
+:focus-visible {
+  outline: 3px solid var(--light-brown);
+  outline-offset: 2px;
+}
+
+@media (max-width: 575.98px) {
+  main.container {
+    padding-top: 1.75rem !important;
+    padding-bottom: 2rem !important;
+  }
+
+  #member-form button {
+    width: 100%;
+  }
+
+  #results .table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+
+  .list-group-item {
+    align-items: flex-start !important;
+  }
 }
