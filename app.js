@@ -1,4 +1,5 @@
 const yearSelect = document.querySelector("#year-select");
+const maxLeaveDaysSelect = document.querySelector("#max-leave-days");
 const results = document.querySelector("#results");
 const familyForm = document.querySelector("#member-form");
 const familyList = document.querySelector("#family-list");
@@ -11,6 +12,9 @@ let database = null;
 let familyMembers = [];
 let savedPlans = [];
 let familyLoadState = "loading";
+let loadedHolidayYear = null;
+let loadedHolidays = [];
+let holidayRequestId = 0;
 
 function showFamilyMessage(message, type = "info") {
   familyStatus.replaceChildren();
@@ -152,6 +156,7 @@ async function loadPlans() {
 
     savedPlans = data;
     showPlansMessage("");
+    syncPlanCardControls();
     renderPlans();
   } catch (error) {
     showPlansMessage("Plaanide laadimine ebaõnnestus. Kontrolli ühendust ja andmebaasi õigusi.", "danger");
@@ -159,10 +164,115 @@ async function loadPlans() {
   }
 }
 
+function showCardPlanMessage(card, message, type = "info") {
+  let status = card.querySelector("[data-plan-message]");
+  if (!message) {
+    status?.remove();
+    return;
+  }
+
+  if (!status) {
+    status = document.createElement("div");
+    status.dataset.planMessage = "true";
+    status.setAttribute("role", "status");
+    card.querySelector(".card-body").append(status);
+  }
+  status.className = `alert alert-${type} py-2 mt-3 mb-0`;
+  status.textContent = message;
+}
+
+function updatePlanFormWarning(form) {
+  const memberSelect = form.querySelector('[name="pereliige_id"]');
+  const warning = form.querySelector("[data-balance-warning]");
+  if (!memberSelect || !warning) return;
+
+  const member = familyMembers.find((item) => String(item.id) === memberSelect.value);
+  if (!member) return;
+
+  const remaining = Number(member.puhkusepaevi) - usedVacationDays(member.id) - Number(form.dataset.cost);
+  warning.className = remaining < 0 ? "small text-danger mb-2" : "small text-secondary mb-2";
+  warning.textContent = remaining < 0
+    ? `Hoiatus: pärast seda plaani jääks ${Math.abs(remaining)} puhkusepäeva puudu.`
+    : `Pärast seda plaani jääks ${remaining} puhkusepäeva alles.`;
+}
+
+function syncPlanCardControls() {
+  for (const card of results.querySelectorAll(".card[data-start]")) {
+    const openButton = card.querySelector("[data-open-plan]");
+    const noMembersMessage = card.querySelector("[data-no-members]");
+    const form = card.querySelector(".plan-form");
+
+    if (familyLoadState === "loading") {
+      openButton.hidden = false;
+      openButton.disabled = true;
+      if (form) {
+        form.querySelector('[name="pereliige_id"]').disabled = true;
+        form.querySelector('[type="submit"]').disabled = true;
+      }
+      const message = noMembersMessage ?? document.createElement("p");
+      message.className = "text-secondary mt-3 mb-0";
+      message.dataset.noMembers = "true";
+      message.textContent = "Pereliikmete laadimine…";
+      if (!noMembersMessage) card.querySelector(".card-body").append(message);
+      continue;
+    }
+
+    if (familyLoadState === "error") {
+      openButton.hidden = true;
+      openButton.setAttribute("aria-expanded", "false");
+      form?.remove();
+      const message = noMembersMessage ?? document.createElement("p");
+      message.className = "text-danger mt-3 mb-0";
+      message.dataset.noMembers = "true";
+      message.textContent = "Pereliikmete nimekirja ei saanud laadida.";
+      if (!noMembersMessage) card.querySelector(".card-body").append(message);
+      continue;
+    }
+
+    if (familyLoadState === "loaded" && familyMembers.length === 0) {
+      openButton.hidden = true;
+      openButton.disabled = true;
+      openButton.setAttribute("aria-expanded", "false");
+      form?.remove();
+      const message = noMembersMessage ?? document.createElement("p");
+      message.className = "text-secondary mt-3 mb-0";
+      message.dataset.noMembers = "true";
+      message.textContent = "Lisa esmalt jaotises Pere pereliige";
+      if (!noMembersMessage) card.querySelector(".card-body").append(message);
+      continue;
+    }
+
+    noMembersMessage?.remove();
+    openButton.hidden = false;
+    openButton.disabled = false;
+    if (!form) continue;
+
+    const memberSelect = form.querySelector('[name="pereliige_id"]');
+    memberSelect.disabled = false;
+    form.querySelector('[type="submit"]').disabled = false;
+    const previousMemberId = memberSelect.value;
+    memberSelect.replaceChildren();
+    for (const member of familyMembers) {
+      const option = document.createElement("option");
+      option.value = String(member.id);
+      option.textContent = member.nimi;
+      memberSelect.append(option);
+    }
+    memberSelect.value = familyMembers.some((member) => String(member.id) === previousMemberId)
+      ? previousMemberId
+      : String(familyMembers[0].id);
+    updatePlanFormWarning(form);
+  }
+}
+
 function openPlanForm(card) {
+  if (familyLoadState !== "loaded" || familyMembers.length === 0) return;
+
   const existingForm = card.querySelector(".plan-form");
   if (existingForm) {
     existingForm.remove();
+    card.querySelector("[data-open-plan]").setAttribute("aria-expanded", "false");
+    showCardPlanMessage(card, "");
     return;
   }
 
@@ -173,15 +283,6 @@ function openPlanForm(card) {
   form.dataset.cost = card.dataset.cost;
   form.dataset.total = card.dataset.total;
 
-  if (!familyMembers.length) {
-    const message = document.createElement("p");
-    message.className = "alert alert-warning py-2 mb-0";
-    message.textContent = "Plaanide salvestamiseks lisa esmalt pereliige.";
-    form.append(message);
-    card.querySelector(".card-body").append(form);
-    return;
-  }
-
   const memberLabel = document.createElement("label");
   memberLabel.className = "form-label";
   memberLabel.textContent = "Pereliige";
@@ -191,7 +292,7 @@ function openPlanForm(card) {
   memberSelect.required = true;
   for (const member of familyMembers) {
     const option = document.createElement("option");
-    option.value = member.id;
+    option.value = String(member.id);
     option.textContent = member.nimi;
     memberSelect.append(option);
   }
@@ -210,33 +311,38 @@ function openPlanForm(card) {
   const warning = document.createElement("p");
   warning.className = "small mb-2";
   warning.dataset.balanceWarning = "true";
-  const updateWarning = () => {
-    const member = familyMembers.find((item) => String(item.id) === memberSelect.value);
-    const remaining = Number(member.puhkusepaevi) - usedVacationDays(member.id) - Number(form.dataset.cost);
-    warning.className = remaining < 0 ? "small text-danger mb-2" : "small text-secondary mb-2";
-    warning.textContent = remaining < 0
-      ? `Hoiatus: pärast seda plaani jääks ${Math.abs(remaining)} puhkusepäeva puudu.`
-      : `Pärast seda plaani jääks ${remaining} puhkusepäeva alles.`;
-  };
-  memberSelect.addEventListener("change", updateWarning);
-  updateWarning();
+  memberSelect.addEventListener("change", () => updatePlanFormWarning(form));
 
   const saveButton = document.createElement("button");
   saveButton.className = "btn btn-primary btn-sm";
   saveButton.type = "submit";
   saveButton.textContent = "Salvesta plaan";
   form.append(memberLabel, noteLabel, warning, saveButton);
+  updatePlanFormWarning(form);
   card.querySelector(".card-body").append(form);
+  card.querySelector("[data-open-plan]").setAttribute("aria-expanded", "true");
+  showCardPlanMessage(card, "");
 }
 
 async function savePlan(event) {
   event.preventDefault();
   if (!database) return;
 
-  const form = event.target;
+  const form = event.target.closest(".plan-form");
+  if (!form) return;
+
+  const card = form.closest(".card");
+  const memberSelect = form.querySelector('[name="pereliige_id"]');
+  const selectedMemberId = String(memberSelect.value || "").trim();
+  const selectedMember = familyMembers.find((member) => String(member.id) === selectedMemberId);
+  if (!selectedMember) {
+    showCardPlanMessage(card, "Palun vali kehtiv pereliige.", "warning");
+    return;
+  }
+
   const formData = new FormData(form);
   const plan = {
-    pereliige_id: formData.get("pereliige_id"),
+    pereliige_id: selectedMember.id,
     algus: form.dataset.start,
     lopp: form.dataset.end,
     puhkusepaevi_kulub: Number(form.dataset.cost),
@@ -244,14 +350,40 @@ async function savePlan(event) {
     markus: String(formData.get("markus")).trim() || null,
   };
 
+  const saveButton = form.querySelector('[type="submit"]');
+  saveButton.disabled = true;
+  saveButton.textContent = "Salvestan…";
+
   try {
+    const { data: duplicates, error: duplicateError } = await database
+      .from("plaanid")
+      .select("id")
+      .eq("pereliige_id", selectedMember.id)
+      .eq("algus", plan.algus)
+      .eq("lopp", plan.lopp)
+      .limit(1);
+    if (duplicateError) throw duplicateError;
+    if ((duplicates?.length ?? 0) > 0) {
+      showCardPlanMessage(card, "See pereliige on selle plaani juba salvestanud.", "warning");
+      saveButton.disabled = false;
+      saveButton.textContent = "Salvesta plaan";
+      return;
+    }
+
     const { error } = await database.from("plaanid").insert(plan);
     if (error) throw error;
 
-    showPlansMessage("Plaan salvestati.", "success");
+    form.reset();
+    form.remove();
+    card.querySelector("[data-open-plan]").setAttribute("aria-expanded", "false");
+    showCardPlanMessage(card, `Salvestatud: ${selectedMember.nimi}`, "success");
     await loadPlans();
   } catch (error) {
-    showPlansMessage("Plaani salvestamine ebaõnnestus. Kontrolli andmebaasi õigusi ja veerge.", "danger");
+    showCardPlanMessage(card, "Plaani salvestamine ebaõnnestus. Kontrolli valitud pereliiget, andmebaasi õigusi ja veerge.", "danger");
+    if (form.isConnected) {
+      saveButton.disabled = false;
+      saveButton.textContent = "Salvesta plaan";
+    }
     console.error("Plaani salvestamine ebaõnnestus:", error);
   }
 }
@@ -294,6 +426,7 @@ async function loadFamilyMembers() {
   if (!database) return;
 
   familyLoadState = "loading";
+  syncPlanCardControls();
   renderPlans();
   showFamilyMessage("Pereliikmete laadimine…");
   try {
@@ -307,9 +440,11 @@ async function loadFamilyMembers() {
     familyMembers = data;
     familyLoadState = "loaded";
     showFamilyMessage(data.length ? "" : "Pereliikmeid pole veel lisatud.");
+    syncPlanCardControls();
     renderPlans();
   } catch (error) {
     familyLoadState = "error";
+    syncPlanCardControls();
     renderPlans();
     showFamilyMessage("Pereliikmete laadimine ebaõnnestus. Kontrolli ühendust ja andmebaasi õigusi.", "danger");
     console.error("Pereliikmete lugemine ebaõnnestus:", error);
@@ -365,6 +500,7 @@ function initializeSupabase() {
   const config = window.SUPABASE_CONFIG;
   if (!config?.url || !config?.publishableKey || !window.supabase?.createClient) {
     familyLoadState = "error";
+    syncPlanCardControls();
     renderPlans();
     showFamilyMessage("Ühenduse loomiseks täida config.js failis Supabase Project URL ja publishable võti.", "warning");
     return;
@@ -389,65 +525,79 @@ function dateKey(date) {
   return date.toISOString().slice(0, 10);
 }
 
-function formatShortDate(date) {
-  return `${weekdayNames[date.getUTCDay()]} ${date.getUTCDate()}.${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
+function formatShortDate(date, selectedYear) {
+  const yearSuffix = selectedYear !== undefined && date.getUTCFullYear() !== Number(selectedYear)
+    ? `.${date.getUTCFullYear()}`
+    : "";
+  return `${weekdayNames[date.getUTCDay()]} ${date.getUTCDate()}.${String(date.getUTCMonth() + 1).padStart(2, "0")}${yearSuffix}`;
 }
 
-function findBridgeDays(year, holidays) {
+function findBridgeDays(year, holidays, maxLeaveDays) {
   const holidayDates = new Set(holidays.map((holiday) => holiday.date));
-  const freeDates = [];
+  const freeBlocks = [];
+  let currentBlock = null;
   const day = new Date(Date.UTC(year, 0, 1));
-  const yearEnd = new Date(Date.UTC(year + 1, 0, 1));
+  const searchEnd = new Date(Date.UTC(year + 2, 0, 1));
 
-  while (day < yearEnd) {
+  while (day < searchEnd) {
     const weekday = day.getUTCDay();
-    if (weekday === 0 || weekday === 6 || holidayDates.has(dateKey(day))) {
-      freeDates.push(new Date(day));
+    const isFree = weekday === 0 || weekday === 6 || holidayDates.has(dateKey(day));
+    if (isFree) {
+      if (!currentBlock) currentBlock = { start: new Date(day), end: new Date(day) };
+      else currentBlock.end = new Date(day);
+    } else if (currentBlock) {
+      freeBlocks.push(currentBlock);
+      currentBlock = null;
     }
     day.setUTCDate(day.getUTCDate() + 1);
   }
+  if (currentBlock) freeBlocks.push(currentBlock);
 
   const suggestions = [];
-  for (let index = 0; index < freeDates.length - 1; index += 1) {
-    const firstFreeDay = freeDates[index];
-    const nextFreeDay = freeDates[index + 1];
-    const gap = Math.round((nextFreeDay - firstFreeDay) / 86_400_000) - 1;
-
-    if (gap === 1 || gap === 2) {
-      const leaveDates = Array.from({ length: gap }, (_, offset) => {
-          const date = new Date(firstFreeDay);
-          date.setUTCDate(date.getUTCDate() + offset + 1);
-          return date;
-        });
-      const start = new Date(firstFreeDay);
-      const end = new Date(nextFreeDay);
-
-      // Extend the continuous break through every adjacent weekend or holiday.
-      while (start > new Date(Date.UTC(year, 0, 1))) {
-        const previousDay = new Date(start);
-        previousDay.setUTCDate(previousDay.getUTCDate() - 1);
-        const weekday = previousDay.getUTCDay();
-        if (weekday !== 0 && weekday !== 6 && !holidayDates.has(dateKey(previousDay))) break;
-        start.setUTCDate(start.getUTCDate() - 1);
-      }
-      while (end < new Date(Date.UTC(year, 11, 31))) {
-        const nextDay = new Date(end);
-        nextDay.setUTCDate(nextDay.getUTCDate() + 1);
-        const weekday = nextDay.getUTCDay();
-        if (weekday !== 0 && weekday !== 6 && !holidayDates.has(dateKey(nextDay))) break;
-        end.setUTCDate(end.getUTCDate() + 1);
+  for (let startIndex = 0; startIndex < freeBlocks.length - 1; startIndex += 1) {
+    const leaveDates = [];
+    for (let endIndex = startIndex + 1; endIndex < freeBlocks.length; endIndex += 1) {
+      const gapDay = new Date(freeBlocks[endIndex - 1].end);
+      gapDay.setUTCDate(gapDay.getUTCDate() + 1);
+      while (gapDay < freeBlocks[endIndex].start) {
+        leaveDates.push(new Date(gapDay));
+        gapDay.setUTCDate(gapDay.getUTCDate() + 1);
       }
 
+      if (leaveDates.length > maxLeaveDays) break;
+      if (!leaveDates.some((leaveDate) => leaveDate.getUTCFullYear() === year)) continue;
+
+      const start = new Date(freeBlocks[startIndex].start);
+      const end = new Date(freeBlocks[endIndex].end);
       const totalDays = Math.round((end - start) / 86_400_000) + 1;
-      suggestions.push({ leaveDates, start, end, totalDays, ratio: totalDays / gap });
+      suggestions.push({
+        leaveDates: [...leaveDates],
+        start,
+        end,
+        totalDays,
+        ratio: totalDays / leaveDates.length,
+      });
     }
   }
 
-  return suggestions.sort((a, b) => b.ratio - a.ratio || b.totalDays - a.totalDays);
+  const uniqueSuggestions = [...new Map(
+    suggestions.map((suggestion) => [`${dateKey(suggestion.start)}:${dateKey(suggestion.end)}`, suggestion]),
+  ).values()];
+
+  return uniqueSuggestions
+    .filter((suggestion) => !uniqueSuggestions.some((other) => (
+      other !== suggestion
+      && other.start <= suggestion.start
+      && other.end >= suggestion.end
+      && other.ratio > suggestion.ratio
+    )))
+    .sort((a, b) => b.ratio - a.ratio || b.totalDays - a.totalDays);
 }
 
 function renderBridgeDayCards(year, holidays) {
-  const suggestions = findBridgeDays(Number(year), holidays);
+  const selectedYear = Number(year);
+  const maxLeaveDays = Number(maxLeaveDaysSelect.value);
+  const suggestions = findBridgeDays(selectedYear, holidays, maxLeaveDays);
   const heading = document.createElement("h2");
   heading.className = "h4 mb-3";
   heading.textContent = "Sildpäevade soovitused";
@@ -468,15 +618,15 @@ function renderBridgeDayCards(year, holidays) {
     body.className = "card-body";
     const title = document.createElement("h3");
     title.className = "h5 card-title";
-    title.textContent = `Võta vabaks ${suggestion.leaveDates.map(formatShortDate).join(" ja ")}`;
+    title.textContent = `Võta vabaks ${suggestion.leaveDates.map((date) => formatShortDate(date, selectedYear)).join(" ja ")}`;
     const detail = document.createElement("p");
     detail.className = "card-text mb-0";
-    detail.textContent = `${suggestion.totalDays} päeva järjest vaba (${formatShortDate(suggestion.start)} – ${formatShortDate(suggestion.end)}), kulub ${suggestion.leaveDates.length} puhkusepäev${suggestion.leaveDates.length === 1 ? "" : "a"}.`;
+    detail.textContent = `${suggestion.totalDays} päeva järjest vaba (${formatShortDate(suggestion.start, selectedYear)} – ${formatShortDate(suggestion.end, selectedYear)}), kulub ${suggestion.leaveDates.length} puhkusepäev${suggestion.leaveDates.length === 1 ? "" : "a"}.`;
     const saveButton = document.createElement("button");
     saveButton.className = "btn btn-outline-primary btn-sm mt-3";
     saveButton.type = "button";
     saveButton.dataset.openPlan = "true";
-    saveButton.textContent = "Salvesta plaan";
+    saveButton.textContent = "Lisa plaaniks";
     body.append(title, detail, saveButton);
     card.append(body);
     column.append(card);
@@ -492,12 +642,18 @@ function renderBridgeDayCards(year, holidays) {
   }
 
   results.append(heading, grid);
+  syncPlanCardControls();
 }
 
-results.addEventListener("click", (event) => {
-  const saveButton = event.target.closest("[data-open-plan]");
-  if (saveButton) openPlanForm(saveButton.closest(".card"));
-});
+function handleBridgeCardClick(event) {
+  const clickedElement = event.target instanceof Element ? event.target : event.target.parentElement;
+  const saveButton = clickedElement?.closest("[data-open-plan]");
+  if (!saveButton || saveButton.disabled || !results.contains(saveButton)) return;
+
+  openPlanForm(saveButton.closest(".card"));
+}
+
+results.addEventListener("click", handleBridgeCardClick);
 results.addEventListener("submit", savePlan);
 
 for (const year of [currentYear, currentYear + 1]) {
@@ -507,7 +663,47 @@ for (const year of [currentYear, currentYear + 1]) {
   yearSelect.append(option);
 }
 
+function renderHolidayResults(year, holidays) {
+  const selectedYear = Number(year);
+  const selectedYearHolidays = holidays.filter((holiday) => holiday.date.startsWith(`${selectedYear}-`));
+  const table = document.createElement("table");
+  table.className = "table table-striped table-hover";
+
+  const thead = document.createElement("thead");
+  thead.innerHTML = "<tr><th scope=\"col\">Kuupäev</th><th scope=\"col\">Nädalapäev</th><th scope=\"col\">Püha</th></tr>";
+  table.append(thead);
+
+  const tbody = document.createElement("tbody");
+  for (const holiday of selectedYearHolidays) {
+    const date = new Date(`${holiday.date}T00:00:00`);
+    const row = document.createElement("tr");
+    const dateCell = document.createElement("td");
+    const weekdayCell = document.createElement("td");
+    const nameCell = document.createElement("td");
+
+    dateCell.textContent = new Intl.DateTimeFormat("et-EE", {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    }).format(date);
+    weekdayCell.textContent = new Intl.DateTimeFormat("et-EE", {
+      weekday: "long",
+    }).format(date);
+    nameCell.textContent = holiday.localName.replace(/\s+and\s+/gi, " ja ");
+
+    row.append(dateCell, weekdayCell, nameCell);
+    tbody.append(row);
+  }
+  table.append(tbody);
+
+  results.replaceChildren(table);
+  renderBridgeDayCards(selectedYear, holidays);
+}
+
 async function loadHolidays(year) {
+  const requestId = ++holidayRequestId;
+  loadedHolidayYear = null;
+  loadedHolidays = [];
   results.replaceChildren();
   const loadingMessage = document.createElement("p");
   loadingMessage.className = "text-secondary";
@@ -515,45 +711,19 @@ async function loadHolidays(year) {
   results.append(loadingMessage);
 
   try {
-    const response = await fetch(`https://date.nager.at/api/v3/PublicHolidays/${year}/EE`);
-    if (!response.ok) {
-      throw new Error(`Päring ebaõnnestus (${response.status})`);
-    }
+    const yearsToLoad = [Number(year), Number(year) + 1];
+    const holidayLists = await Promise.all(yearsToLoad.map(async (holidayYear) => {
+      const response = await fetch(`https://date.nager.at/api/v3/PublicHolidays/${holidayYear}/EE`);
+      if (!response.ok) throw new Error(`Päring ebaõnnestus (${response.status})`);
+      return response.json();
+    }));
 
-    const holidays = await response.json();
-    const table = document.createElement("table");
-    table.className = "table table-striped table-hover";
-
-    const thead = document.createElement("thead");
-    thead.innerHTML = "<tr><th scope=\"col\">Kuupäev</th><th scope=\"col\">Nädalapäev</th><th scope=\"col\">Püha</th></tr>";
-    table.append(thead);
-
-    const tbody = document.createElement("tbody");
-    for (const holiday of holidays) {
-      const date = new Date(`${holiday.date}T00:00:00`);
-      const row = document.createElement("tr");
-      const dateCell = document.createElement("td");
-      const weekdayCell = document.createElement("td");
-      const nameCell = document.createElement("td");
-
-      dateCell.textContent = new Intl.DateTimeFormat("et-EE", {
-        day: "numeric",
-        month: "long",
-        year: "numeric",
-      }).format(date);
-      weekdayCell.textContent = new Intl.DateTimeFormat("et-EE", {
-        weekday: "long",
-      }).format(date);
-      nameCell.textContent = holiday.localName.replace(/\s+and\s+/gi, " ja ");
-
-      row.append(dateCell, weekdayCell, nameCell);
-      tbody.append(row);
-    }
-    table.append(tbody);
-
-    results.replaceChildren(table);
-    renderBridgeDayCards(year, holidays);
+    if (requestId !== holidayRequestId) return;
+    loadedHolidayYear = Number(year);
+    loadedHolidays = holidayLists.flat();
+    renderHolidayResults(year, loadedHolidays);
   } catch (error) {
+    if (requestId !== holidayRequestId) return;
     const errorMessage = document.createElement("div");
     errorMessage.className = "alert alert-danger";
     errorMessage.setAttribute("role", "alert");
@@ -565,6 +735,10 @@ async function loadHolidays(year) {
 
 yearSelect.addEventListener("change", () => {
   loadHolidays(yearSelect.value);
+});
+
+maxLeaveDaysSelect.addEventListener("change", () => {
+  if (loadedHolidayYear !== null) renderHolidayResults(loadedHolidayYear, loadedHolidays);
 });
 
 loadHolidays(yearSelect.value);

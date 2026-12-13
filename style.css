@@ -26,8 +26,8 @@ body {
 }
 
 .site-header {
-  background-color: var(--brown);
-  border-bottom: 4px solid var(--light-brown);
+  background-color: var(--light-cream);
+  border-bottom: 1px solid var(--light-brown);
   color: var(--light-cream);
 }
 
@@ -41,12 +41,31 @@ h6 {
 }
 
 .site-header h1 {
-  color: var(--light-cream);
-  font-weight: 800;
+  color: var(--brown);
+  font-family: "Great Vibes", cursive;
+  display: inline-block;
+  font-size: 3.5rem;
+  font-weight: 400;
+  font-style: normal;
+  letter-spacing: 1px;
+  line-height: 1.15;
+}
+
+#family-heading,
+#plans-heading,
+#results > h2 {
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--light-brown);
+  color: var(--brown) !important;
+  font-weight: 700 !important;
 }
 
 .year-picker {
   max-width: 20rem;
+}
+
+.leave-limit-picker {
+  max-width: 24rem;
 }
 
 .card,
@@ -169,6 +188,10 @@ h6 {
 }
 
 @media (max-width: 575.98px) {
+  .site-header h1 {
+    font-size: clamp(1.2rem, 6vw, 2.25rem);
+  }
+
   main.container {
     padding-top: 1.75rem !important;
     padding-bottom: 2rem !important;
