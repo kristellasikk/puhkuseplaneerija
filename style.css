@@ -1,0 +1,18 @@
+:root {
+  color-scheme: light;
+}
+
+body {
+  min-height: 100vh;
+  background-color: #f8f9fa;
+  color: #212529;
+}
+
+.site-header {
+  background-color: #fff;
+  border-bottom: 1px solid #dee2e6;
+}
+
+.year-picker {
+  max-width: 20rem;
+}
